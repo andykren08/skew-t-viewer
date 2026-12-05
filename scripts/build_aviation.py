@@ -346,12 +346,13 @@ def build_snapshot(data, manifest, now_hour):
         if not ok:
             continue
         base = ok.get("GFS") or next(iter(ok.values()))
-        labels = [s["label"] for s in base["steps"][:MAX_STEPS]]
-        # rows start at the current hour (first step at or after it)
-        keys = [s["key"] for s in base["steps"][:MAX_STEPS]]
+        labels = [s["label"] for s in base["steps"]]
+        # rows start at the current hour and run MAX_STEPS hours, so an older GFS run
+        # (the 00Z one is still the newest for several hours) doesn't shorten the table
+        keys = [s["key"] for s in base["steps"]]
         want = now_hour.strftime("%y%m%d/%H00")
         start = next((i for i, k in enumerate(keys) if k >= want), len(keys))
-        rows_labels = labels[start:]
+        rows_labels = labels[start:start + MAX_STEPS]
         site_out = {}
         for kind, (fn, avgfn) in KINDS.items():
             per = {n: (fn(ok[n]) if n in ok else {}) for n in MODELS}
@@ -414,3 +415,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
