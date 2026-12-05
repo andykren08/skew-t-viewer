@@ -1,7 +1,9 @@
 name: Update BUFKIT data and deploy
 
 on:
-  workflow_dispatch:          # Lets cron-job.org (and you) trigger it.
+  schedule:
+    - cron: "20,50 * * * *"   # twice an hour at :20 and :50 UTC; edit to taste
+  workflow_dispatch:           # lets you run it by hand from the Actions tab
   push:
     branches: [main]
 
@@ -23,10 +25,16 @@ jobs:
         run: |
           mkdir -p site
           cp index.html site/
+          mkdir -p site/aviation
+          cp aviation/index.html site/aviation/
       - name: Download latest BUFKIT files
         run: |
           export PAGES_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           python3 scripts/fetch_bufkit.py site/data
+      - name: Build aviation tables (ceiling, visibility, wind, shear)
+        run: |
+          export PAGES_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
+          python3 scripts/build_aviation.py site/data site/aviation
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
