@@ -31,6 +31,8 @@ jobs:
         run: |
           export PAGES_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           python3 scripts/fetch_bufkit.py site/data
+      - name: Install GRIB reader (for model visibility)
+        run: pip install pygrib numpy || echo "pygrib not installed; visibility will use BUFKIT only"
       - name: Build aviation tables (ceiling, visibility, wind, shear)
         run: |
           export PAGES_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
