@@ -23,8 +23,11 @@ import re
 import sys
 import urllib.request
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
 SITES = ["INT", "GSO", "RDU", "FAY", "RWI"]          # TAF sites (K prefix is added)
 MODELS = ["GFS", "HRRR", "RRFS"]                      # column order in the tables
+VMODELS = ["GFS", "REFS", "HRRR", "RRFS"]             # visibility table also has REFS (GRIB only)
 MAX_STEPS = 42                                        # first 42 forecast steps, like the NCL
 KEEP_SNAPSHOTS = 5                                    # current + 4 earlier
 MIN_GAP_MIN = 20                                      # a new snapshot only if the last is older than this
@@ -328,14 +331,27 @@ KINDS = {
 }
 
 
-def build_snapshot(data, manifest, now_hour):
+def grib_cells(per_site):
+    """GRIB visibility {label: statute miles} -> the same cells as visibilities()."""
+    out = {}
+    for lab, sm in per_site.items():
+        sm = min(10.0, sm)
+        if sm > 1:
+            sm = float(rnd(sm))
+        out[lab] = (vis_text(sm), vis_cat(sm), sm)
+    return out
+
+
+def build_snapshot(data, manifest, now_hour, gv=None):
+    gv = gv or {}
     runs = {}
     for name in MODELS:
         mi = manifest.get("models", {}).get(name)
         if mi and mi.get("runs"):
             runs[name] = mi["runs"][0]["id"]
     snap = {"built": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"),
-            "inits": {}, "sites": {}}
+            "inits": {}, "inits_vis": {}, "sites": {},
+            "cols": {"ceil": MODELS, "vis": VMODELS, "wind": MODELS, "shear": MODELS}}
     for site in SITES:
         stn = "K" + site
         parsed = {n: load(data, n, rid, stn) for n, rid in runs.items()}
@@ -355,11 +371,17 @@ def build_snapshot(data, manifest, now_hour):
         rows_labels = labels[start:start + MAX_STEPS]
         site_out = {}
         for kind, (fn, avgfn) in KINDS.items():
-            per = {n: (fn(ok[n]) if n in ok else {}) for n in MODELS}
+            cols = VMODELS if kind == "vis" else MODELS
+            per = {n: (fn(ok[n]) if n in ok else {}) for n in cols}
+            if kind == "vis":
+                for n in cols:        # GRIB visibility wins; the BUFKIT VSBK column is the fallback
+                    g = gv.get(n, {}).get("vis", {}).get(site)
+                    if g:
+                        per[n] = grib_cells(g)
             rows = []
             for lab in rows_labels:
                 cells, vals = [], []
-                for n in MODELS:
+                for n in cols:
                     v = per[n].get(lab)
                     if v is None:
                         # a model that is present but has no value here: "NA" (as the NCL does for missing times)
@@ -371,6 +393,11 @@ def build_snapshot(data, manifest, now_hour):
                 rows.append([lab] + cells + [avgfn(vals)])
             site_out[kind] = rows
         snap["sites"][site] = site_out
+    for n in VMODELS:
+        if n in gv:
+            snap["inits_vis"][n] = gv[n]["init"].strftime("%m/%d/%y %HZ")
+        elif n in snap["inits"]:
+            snap["inits_vis"][n] = snap["inits"][n]
     return snap
 
 
@@ -397,10 +424,24 @@ def main():
             now = dt.datetime.strptime(v, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
     now_hour = now.replace(minute=0, second=0, microsecond=0)
     manifest = json.loads((data / "manifest.json").read_text())
-    snap = build_snapshot(data, manifest, now_hour)
+    pages = os.environ.get("PAGES_URL", "").rstrip("/")
+    gv, vcache = {}, {}
+    if os.environ.get("AVIATION_GRIB", "1") != "0":
+        try:
+            import grib_vis
+            coords = manifest.get("coords", {})
+            sites_ok = [s for s in SITES if "K" + s in coords]
+            if sites_ok:
+                gv, vcache = grib_vis.collect(now, sites_ok, {s: coords["K" + s] for s in sites_ok},
+                                              grib_vis.load_cache(pages))
+            else:
+                print("no station coordinates in the manifest; skipping GRIB visibility", file=sys.stderr)
+        except Exception as e:
+            print(f"GRIB visibility skipped: {type(e).__name__}: {e}", file=sys.stderr)
+    snap = build_snapshot(data, manifest, now_hour, gv)
     if not snap["sites"]:
         sys.exit("No aviation data could be built; leaving the site as it is.")
-    prev = fetch_previous(os.environ.get("PAGES_URL", "").rstrip("/"))
+    prev = fetch_previous(pages)
     hist = []
     if prev:
         newest = dt.datetime.fromisoformat(prev[0]["built"])
@@ -409,10 +450,10 @@ def main():
         hist = prev[1:] if age < MIN_GAP_MIN else prev
     snaps = ([snap] + hist)[:KEEP_SNAPSHOTS]
     out.mkdir(parents=True, exist_ok=True)
+    (out / "vis_cache.json").write_text(json.dumps(vcache, separators=(",", ":")))
     (out / "data.json").write_text(json.dumps({"updated": snap["built"], "snapshots": snaps}, separators=(",", ":")))
     print(f"aviation: {len(snap['sites'])} sites, inits {snap['inits']}, {len(snaps)} snapshot(s)")
 
 
 if __name__ == "__main__":
     main()
-
