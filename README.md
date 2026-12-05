@@ -20,6 +20,12 @@ the viewer. The station, model and **run** dropdowns then work.
 
 Published layout: `data/<MODEL>/<YYYYMMDDHH>/<STATION>.buf.gz` plus
 `data/manifest.json` (the runs and stations the dropdowns offer).
+The manifest also carries each station's latitude/longitude, read from the
+`SLAT`/`SLON` line of the .buf files, and `data/states.json` holds simplified state
+outlines for the **Map** button in the viewer. The outlines are downloaded from a
+public GeoJSON file on GitHub each run (addresses are in `STATES_URLS` in the
+script). If that download fails, the copy already on the site is kept; with none,
+the map shows stations without outlines.
 
 ## How it stays light
 
@@ -65,3 +71,20 @@ Edit `STATIONS` and `MODELS` in `scripts/fetch_bufkit.py`. The dropdowns follow
 the generated `data/manifest.json`, so nothing changes in `index.html`.
 
 Without the `data` folder, `index.html` still works by dragging in .buf files.
+
+## Aviation quick look (`/aviation/`)
+
+`scripts/build_aviation.py` is a Python port of the NCL scripts for ceiling,
+visibility, surface wind and wind shear at INT, GSO, RDU, FAY and RWI. It reads
+the BUFKIT files the Action already downloaded and writes `aviation/data.json`;
+`aviation/index.html` draws the tables in the browser, with the same colors,
+legend and Model Run panel as the office page.
+
+- Run history: each build is a snapshot. The last 5 are kept (current + 4),
+  read back from the live site, so nothing is committed to the repo. A snapshot
+  is added only if the previous one is at least 20 minutes old.
+- Sites: `SITES` and `MODELS` at the top of `build_aviation.py`. The sites must
+  also be in `STATIONS` in `fetch_bufkit.py`.
+- Visibility comes from the `VSBK` column of the BUFKIT surface table (HRRR,
+  RAP, and RRFS if its files have it). GFS BUFKIT files have no visibility, so
+  that column shows NA until a GRIB source is added.
