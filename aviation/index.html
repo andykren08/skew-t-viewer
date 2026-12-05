@@ -29,13 +29,14 @@
   .w{background:#fff}.mvfr{background:#458b00}.ifr{background:#cd3333}.lifr{background:#ee82ee}
   .gld{background:#ffb90f}.red{background:#cd4f39}.pur{background:#7d26cd;color:#fff}
   .org{background:#ffa500}.ylw{background:#ffff00}.none{background:#fff}
-  .legend{max-width:450px}
-  .sw{color:#fff;text-align:center;padding:6px;margin-bottom:6px;border-radius:4px;font-weight:bold}
-  .cols{display:flex;gap:15px;margin:5px 0 15px}.cols>div{flex:1}
-  .cols h4{text-align:center;margin:0 0 8px;font-size:16px}
+  .legend{max-width:400px;padding:10px 14px;gap:4px;font-size:12px}
+  .legend>span{font-size:17px;margin-bottom:2px;padding-bottom:4px}
+  .sw{color:#fff;text-align:center;padding:3px 4px;margin-bottom:4px;border-radius:4px;font-weight:bold;font-size:12px}
+  .cols{display:grid;grid-template-columns:repeat(3,1fr);margin:2px 0 6px}.cols>div{padding:0 9px}.cols>div+div{border-left:2px solid #888}.cols>div:first-child{padding-left:0}.cols>div:last-child{padding-right:0}
+  .cols h4{text-align:center;margin:0 0 5px;font-size:13px}
   .vsep{border-left:2px solid #888;width:1px}
-  .info{border-top:1px solid #777;padding-top:15px;font-size:14px;line-height:1.4}
-  .info ul{padding-left:20px;margin:8px 0 0}.info li{margin-bottom:6px}
+  .info{border-top:1px solid #777;padding-top:6px;font-size:11.5px;line-height:1.3}
+  .info ul{padding-left:16px;margin:4px 0 0}.info li{margin-bottom:3px}
   #status{font-size:12px;color:#777;margin-top:6px}
   .bar{display:none;margin:20px auto;max-width:600px;text-align:center;color:#a00}
 </style>
@@ -58,10 +59,8 @@
       <div class="cols">
         <div><h4>Flight Cat</h4>
           <div class="sw mvfr">MVFR</div><div class="sw ifr">IFR</div><div class="sw lifr">LIFR</div></div>
-        <div class="vsep"></div>
         <div><h4>LLWS</h4>
           <div class="sw gld" style="color:#000">Marginal</div><div class="sw red">Moderate</div><div class="sw pur">High</div></div>
-        <div class="vsep"></div>
         <div><h4>Sfc Wind</h4>
           <div class="sw ylw" style="color:#000">&ge; 15 kt</div><div class="sw org" style="color:#000">&ge; 25 kt</div></div>
       </div>
@@ -75,7 +74,7 @@
           <li>The <strong>Average</strong> of ceiling and wind shear only uses models that show a ceiling / shear &ge; 20 kt.</li>
         </ul>
       </div>
-      <div style="font-size:13px;margin-top:10px;text-align:center"><em>* Note: VFR (&gt; 3000 ft and &gt; 5 miles) and winds &lt; 15 kt are uncolored (white).</em></div>
+      <div style="font-size:11px;margin-top:4px;text-align:center"><em>* Note: VFR (&gt; 3000 ft and &gt; 5 miles) and winds &lt; 15 kt are uncolored (white).</em></div>
     </div>
     <div style="text-align:center;margin-top:12px;font-size:13px"><a href="../">Skew-T viewer &rarr;</a></div>
   </div>
@@ -146,3 +145,4 @@ buildLinks(); buildRuns(); render(); refresh(); setInterval(refresh,300000);
 </script>
 </body>
 </html>
+
