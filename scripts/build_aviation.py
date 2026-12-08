@@ -388,9 +388,14 @@ def build_snapshot(data, manifest, now_hour, gv=None):
                         cells.append(NA[:])
                         vals.append(None)
                     else:
-                        cells.append([v[0], v[1]])
+                        # shear cells also carry the real magnitude (kt) so the page can chart hours below 20 kt
+                        cells.append([v[0], v[1]] + ([v[2][0]] if kind == "shear" else []))
                         vals.append(v)
-                rows.append([lab] + cells + [avgfn(vals)])
+                avg = avgfn(vals)
+                if kind == "shear":   # chart average = mean over every model that has a value (the table average only uses >= 20 kt)
+                    mags = [x[2][0] for x in vals if x]
+                    avg = avg + [round(sum(mags) / len(mags), 1)] if mags else avg
+                rows.append([lab] + cells + [avg])
             site_out[kind] = rows
         snap["sites"][site] = site_out
     for n in VMODELS:
@@ -457,3 +462,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
