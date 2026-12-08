@@ -174,32 +174,61 @@ function frac(nodes,v){            // piecewise-linear position (0 = top, 1 = bo
 }
 const pc=t=>{if(t==='NA')return null;if(t==='--')return 250;const x=parseFloat(t)/100;return isNaN(x)?null:Math.min(250,x)};
 const pv=t=>{if(t==='NA')return null;const m={'1/4':.25,'1/2':.5,'3/4':.75};if(t in m)return m[t];const x=parseFloat(t);return isNaN(x)?null:x};
+const WRE=/^(\d{3})(\d{2,3})KT$/;
+const pws=t=>{const m=WRE.exec(t);return m?+m[2]:null};
+const pwd=t=>{const m=WRE.exec(t);return m&&+m[2]>0?+m[1]:null};   // calm: no direction
 function seriesFor(sn,k){
-  const rows=(sn.sites[site]||{})[k]||[], cols=(sn.cols&&sn.cols[k])||MODELS, f=k==='ceil'?pc:pv, out=[];
+  const src=(k==='wspd'||k==='wdir')?'wind':k;   // shear charts read the shear rows
+  const rows=(sn.sites[site]||{})[src]||[], cols=(sn.cols&&sn.cols[src])||MODELS, out=[];
+  const f={ceil:pc,vis:pv,wspd:pws,wdir:pwd,shear:null}[k];
   SERIES.forEach(([name,color])=>{
     const ix=name==='Avg'?cols.length+1:cols.indexOf(name)+1;
     if(ix<1)return;
-    out.push({name,color,pts:rows.map(r=>({v:r[ix]?f(r[ix][0]):null,t:r[ix]?r[ix][0]:'NA'}))});
+    if(k==='shear')out.push({name,color,pts:rows.map(r=>{const c=r[ix], m=c&&c[2]!=null?c[2]:null;
+      return {v:m,t:m==null?'NA':Math.round(m)+' kt'+(c[0]!=='--'?'  '+c[0]:'')}})});
+    else out.push({name,color,pts:rows.map(r=>({v:r[ix]?f(r[ix][0]):null,t:r[ix]?r[ix][0]:'NA'}))});
   });
   return {rows,out};
 }
-function drawChart(el,sn,k){
-  const nodes=k==='ceil'?CEIL_NODES:VIS_NODES, bands=k==='ceil'?CEIL_BANDS:VIS_BANDS, ticks=k==='ceil'?CEIL_TICKS:VIS_TICKS;
-  const {rows,out}=seriesFor(sn,k), n=rows.length, pw=CW-ML-MR, ph=CH-MT-MB;
+function drawChart(el,sn,k,H){
+  H=H||CH; el.setAttribute('viewBox',`0 0 ${CW} ${H}`);
+  const {rows,out}=seriesFor(sn,k), n=rows.length, pw=CW-ML-MR, ph=H-MT-MB;
   if(!n){el.innerHTML='<text x="20" y="40" font-size="13">No data for this site</text>';return}
-  const X=i=>ML+(n>1?i*pw/(n-1):pw/2), Y=v=>MT+frac(nodes,v)*ph;
+  let nodes,bands,ticks,title,lin=null;
+  if(k==='ceil'){nodes=CEIL_NODES;bands=CEIL_BANDS;ticks=CEIL_TICKS;title='Ceiling (hundreds of ft AGL)'}
+  else if(k==='vis'){nodes=VIS_NODES;bands=VIS_BANDS;ticks=VIS_TICKS;title='Visibility (SM)'}
+  else if(k==='wspd'){
+    let mx=0; out.forEach(s=>s.pts.forEach(p=>{if(p.v!=null&&p.v>mx)mx=p.v}));
+    lin=Math.max(30,Math.ceil(mx/5)*5); const st=lin>40?10:5;
+    bands=[[lin,25,'#ffe3b3','\u2265 25 kt'],[25,15,'#fffbb3','\u2265 15 kt'],[15,0,'#f3f3f3','']];
+    ticks=[]; for(let v=0;v<=lin;v+=st)ticks.push([v,String(v)]);
+    title='Surface Wind Speed (kt)';
+  }else if(k==='shear'){
+    let mx=0; out.forEach(s=>s.pts.forEach(p=>{if(p.v!=null&&p.v>mx)mx=p.v}));
+    lin=Math.max(50,Math.ceil(mx/10)*10);
+    bands=[[lin,40,'#e3d0f3','High \u2265 40'],[40,30,'#f6d0c8','Moderate \u2265 30'],[30,20,'#ffe8b0','Marginal \u2265 20'],[20,0,'#f3f3f3','']];
+    ticks=[]; for(let v=0;v<=lin;v+=10)ticks.push([v,String(v)]);
+    title='Low-Level Wind Shear (kt, below 2000 ft AGL)';
+  }else{
+    lin=360; bands=[[360,0,'#f3f3f3','']];
+    ticks=[[360,'N 360'],[270,'W 270'],[180,'S 180'],[90,'E 090'],[0,'N 000']];
+    title='Surface Wind Direction (\u00b0)';
+  }
+  const X=i=>ML+(n>1?i*pw/(n-1):pw/2), Y=lin?(v=>MT+(1-v/lin)*ph):(v=>MT+frac(nodes,v)*ph);
   let h='';
-  bands.forEach(([a,b,c,nm])=>{h+=`<rect x="${ML}" y="${Y(a)}" width="${pw}" height="${Y(b)-Y(a)}" fill="${c}"/>`+
-    `<text x="${ML+pw-5}" y="${(Y(a)+Y(b))/2+4}" font-size="11" font-weight="bold" text-anchor="end" fill="#000" stroke="#fff8" stroke-width="3" paint-order="stroke">${nm}</text>`});
+  bands.forEach(([a,b,c,nm])=>{h+=`<rect x="${ML}" y="${Y(a)}" width="${pw}" height="${Y(b)-Y(a)}" fill="${c}"/>`+(!nm?'':
+    `<text x="${ML+pw-5}" y="${(Y(a)+Y(b))/2+4}" font-size="11" font-weight="bold" text-anchor="end" fill="#000" stroke="#fff8" stroke-width="3" paint-order="stroke">${nm}</text>`)});
   ticks.forEach(([v,l])=>{h+=`<line x1="${ML}" x2="${ML+pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="#00000022"/><text x="${ML-5}" y="${Y(v)+4}" font-size="11" text-anchor="end" fill="#000">${l}</text>`});
   rows.forEach((r,i)=>{const hh=+r[0].slice(3);
     if(hh%3===0){h+=`<line x1="${X(i)}" x2="${X(i)}" y1="${MT}" y2="${MT+ph}" stroke="#00000030" stroke-dasharray="3 3"/>`+
-      `<text x="${X(i)}" y="${CH-12}" font-size="11" text-anchor="middle" fill="#000">${String(hh).padStart(2,'0')}</text>`+
-      (hh===0?`<text x="${X(i)}" y="${CH-1}" font-size="9" text-anchor="middle" fill="#555">${r[0]}</text>`:'')}});
+      `<text x="${X(i)}" y="${H-12}" font-size="11" text-anchor="middle" fill="#000">${String(hh).padStart(2,'0')}</text>`+
+      (hh===0?`<text x="${X(i)}" y="${H-1}" font-size="9" text-anchor="middle" fill="#555">${r[0]}</text>`:'')}});
   h+=`<rect x="${ML}" y="${MT}" width="${pw}" height="${ph}" fill="none" stroke="#666"/>`;
   out.filter(s=>shown[s.name]).forEach(s=>{
-    const w=s.name==='Avg'?3:1.6; let d='',pen=false;
-    s.pts.forEach((p,i)=>{if(p.v==null||(k==='ceil'&&p.t==='--')){pen=false;return} d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(p.v).toFixed(1)+' ';pen=true});
+    const w=s.name==='Avg'?3:1.6; let d='',pen=false,pv0=null;
+    s.pts.forEach((p,i)=>{if(p.v==null||(k==='ceil'&&p.t==='--')){pen=false;return}
+      if(k==='wdir'&&pen&&Math.abs(p.v-pv0)>180)pen=false;   // don't draw a line across north
+      pv0=p.v; d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(p.v).toFixed(1)+' ';pen=true});
     h+=`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${w}" stroke-linejoin="round"${s.name==='Avg'?'':' opacity=".9"'}/>`;
     s.pts.forEach((p,i)=>{if(p.v==null)return;   // no ceiling ("--"): hollow marker at the top, no line
       h+=(k==='ceil'&&p.t==='--')?`<circle cx="${X(i)}" cy="${Y(p.v)}" r="2" fill="#fff" stroke="${s.color}" stroke-width="1"/>`
@@ -213,12 +242,17 @@ function drawChart(el,sn,k){
       `<text x="${bx+6}" y="${MT+17}" font-size="11" font-weight="bold" fill="#000">${rows[hov][0]}Z</text>`+
       lines.map((l,j)=>`<text x="${bx+6}" y="${MT+31+j*14}" font-size="11" fill="${l[2]}">${l[0]}: <tspan fill="#000">${l[1]}${k==='ceil'&&/^\d+$/.test(l[1])?' ft':k==='vis'&&l[1]!=='NA'?' SM':''}</tspan></text>`).join('');
   }
-  h+=`<text x="${ML+4}" y="${MT+11}" font-size="11" font-weight="bold" fill="#000" stroke="#fffc" stroke-width="3" paint-order="stroke">${site} ${k==='ceil'?'Ceiling (hundreds of ft AGL)':'Visibility (SM)'}</text>`;
+  h+=`<text x="${ML+4}" y="${MT+11}" font-size="11" font-weight="bold" fill="#000" stroke="#fffc" stroke-width="3" paint-order="stroke">${site} ${title}</text>`;
   el.innerHTML=h;
 }
 function drawCharts(sn){
   if(sn)curSn=sn; if(!curSn)return;
-  drawChart($('#cc'),curSn,'ceil'); drawChart($('#cv'),curSn,'vis');
+  const MODE={ceil:[['ceil'],'Ceiling'],vis:[['vis'],'Visibility'],wind:[['wspd','wdir'],'Surface Wind Speed and Direction'],shear:[['shear'],'Low-Level Wind Shear']};
+  const [ks,ttl]=MODE[kind]||MODE.ceil, two=ks.length>1;
+  $('#ctitle').textContent=site+' '+ttl;
+  const rl=document.querySelector('#sers input[data-s=REFS]'); if(rl)rl.parentElement.style.display=kind==='vis'?'':'none';
+  $('#cv').style.display=two?'':'none';
+  drawChart($('#cc'),curSn,ks[0],two?CH:Math.round(CH*1.6)); if(two)drawChart($('#cv'),curSn,ks[1],CH);
 }
 function buildSeries(){
   $('#sers').innerHTML=SERIES.map(([n,c])=>`<label><input type="checkbox" data-s="${n}" ${shown[n]?'checked':''}><i style="border-color:${c}"></i>${n==='Avg'?'Average':n}</label>`).join('');
@@ -228,7 +262,7 @@ function buildSeries(){
   const el=$(id);
   el.addEventListener('mousemove',e=>{
     if(!curSn)return; const r=el.getBoundingClientRect(), x=(e.clientX-r.left)*CW/r.width;
-    const rows=(curSn.sites[site]||{}).ceil||[]; if(!rows.length)return;
+    const ss=curSn.sites[site]||{}, rows=ss.ceil||ss.wind||[]; if(!rows.length)return;
     const i=Math.round((x-ML)/(CW-ML-MR)*(rows.length-1));
     const nh=Math.max(0,Math.min(rows.length-1,i)); if(nh!==hov){hov=nh;drawCharts()}});
   el.addEventListener('mouseleave',()=>{hov=null;drawCharts()});
