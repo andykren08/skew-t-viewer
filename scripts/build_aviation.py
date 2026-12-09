@@ -389,7 +389,10 @@ def build_snapshot(data, manifest, now_hour, gv=None):
             "inits": {}, "inits_vis": {}, "sites": {},
             "cols": {"ceil": MODELS, "vis": VMODELS, "wind": MODELS, "shear": MODELS}}
     # RAP is only a visibility column if its BUFKIT files carry a visibility value (HRRR/RRFS often don't)
-    if "RAP" in runs and not any((p := load(data, "RAP", runs["RAP"], "K" + st)) and visibilities(p) for st in SITES):
+    # RAP's BUFKIT VSBK looked unreliable (stuck at 1/4 SM in many hours), so RAP is a visibility column only
+    # when its GRIB visibility was fetched (or RAP_BUFKIT_VIS=1 is set for testing).
+    if "RAP" not in gv and not (os.environ.get("RAP_BUFKIT_VIS") == "1" and any(
+            (p := load(data, "RAP", runs["RAP"], "K" + st)) and visibilities(p) for st in SITES)):
         snap["cols"]["vis"] = [n for n in VMODELS if n != "RAP"]
     for site in SITES:
         stn = "K" + site
@@ -417,6 +420,8 @@ def build_snapshot(data, manifest, now_hour, gv=None):
                     g = gv.get(n, {}).get("vis", {}).get(site)
                     if g:
                         per[n] = grib_cells(g)
+                    elif n == "RAP" and "RAP" in gv:
+                        per[n] = {}           # RAP visibility is GRIB-only; never the suspect BUFKIT column
             rows = []
             for lab in rows_labels:
                 cells, vals = [], []
@@ -504,4 +509,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
