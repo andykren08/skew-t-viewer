@@ -26,8 +26,8 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 SITES = ["INT", "GSO", "RDU", "FAY", "RWI"]          # TAF sites (K prefix is added)
-MODELS = ["GFS", "HRRR", "RRFS"]                      # column order in the tables
-VMODELS = ["GFS", "REFS", "HRRR", "RRFS"]             # visibility table also has REFS (GRIB only)
+MODELS = ["GFS", "RAP", "HRRR", "RRFS"]                      # column order in the tables
+VMODELS = ["GFS", "REFS", "RAP", "HRRR", "RRFS"]           # visibility table also has REFS (GRIB only)
 MAX_STEPS = 42                                        # first 42 forecast steps, like the NCL
 KEEP_SNAPSHOTS = 5                                    # current + 4 earlier
 MIN_GAP_MIN = 20                                      # a new snapshot only if the last is older than this
@@ -388,6 +388,9 @@ def build_snapshot(data, manifest, now_hour, gv=None):
     snap = {"built": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"),
             "inits": {}, "inits_vis": {}, "sites": {},
             "cols": {"ceil": MODELS, "vis": VMODELS, "wind": MODELS, "shear": MODELS}}
+    # RAP is only a visibility column if its BUFKIT files carry a visibility value (HRRR/RRFS often don't)
+    if "RAP" in runs and not any((p := load(data, "RAP", runs["RAP"], "K" + st)) and visibilities(p) for st in SITES):
+        snap["cols"]["vis"] = [n for n in VMODELS if n != "RAP"]
     for site in SITES:
         stn = "K" + site
         parsed = {n: load(data, n, rid, stn) for n, rid in runs.items()}
@@ -407,7 +410,7 @@ def build_snapshot(data, manifest, now_hour, gv=None):
         rows_labels = labels[start:start + MAX_STEPS]
         site_out = {}
         for kind, (fn, avgfn) in KINDS.items():
-            cols = VMODELS if kind == "vis" else MODELS
+            cols = snap["cols"]["vis"] if kind == "vis" else MODELS
             per = {n: (fn(ok[n]) if n in ok else {}) for n in cols}
             if kind == "vis":
                 for n in cols:        # GRIB visibility wins; the BUFKIT VSBK column is the fallback
@@ -435,7 +438,7 @@ def build_snapshot(data, manifest, now_hour, gv=None):
             site_out[kind] = rows
         snap["sites"][site] = site_out
         snap.setdefault("trend", {})[site] = build_trend(data, manifest, stn, site, rows_labels, gv)
-    for n in VMODELS:
+    for n in snap["cols"]["vis"]:
         if n in gv:
             snap["inits_vis"][n] = gv[n]["init"].strftime("%m/%d/%y %HZ")
         elif n in snap["inits"]:
@@ -501,3 +504,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
