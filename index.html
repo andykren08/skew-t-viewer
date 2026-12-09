@@ -76,6 +76,8 @@ input[type=range]{flex:1;min-width:140px}
 <label><input type="checkbox" id="xg" checked> Snow growth</label>
 <label><input type="checkbox" id="xw" checked> Wind speed (kt)</label>
 <span class="xc">every <select id="xi"><option>1</option><option>2</option><option selected>5</option><option>10</option></select></span>
+<label><input type="checkbox" id="xo"> Omega (µb/s)</label>
+<span class="xc">every <select id="xj"><option selected>1</option><option>2</option><option>5</option></select></span>
 <span class="xc">top <select id="xt"><option>700</option><option>600</option><option selected>500</option><option>400</option><option>300</option><option>200</option></select> mb</span>
 <button id="xx" title="Hide" style="margin-left:auto">×</button></div>
 <div id="xw2"><canvas id="xb0"></canvas><canvas id="xb1"></canvas></div>
@@ -571,7 +573,7 @@ const RHC=[[30,'#000000'],[70,'#3d3715'],[80,'#067a06'],[90,'#12c312'],[95,'#33f
 const rhCol=v=>{for(const [m,c] of RHC)if(v<m)return c;return RHC[RHC.length-1][1]};
 const WSC=['#8a8a8a','#ff3b30','#ff9f1a','#ffe100','#33d433','#3a86ff','#c24bff','#ff4de0'];
 const wsCol=s=>WSC[Math.min(WSC.length-1,Math.max(0,Math.floor(s/10)))];
-const xsOpt=()=>[$('#xf').value,$('#xg').checked,$('#xw').checked,$('#xi').value,$('#xt').value].join('|');
+const xsOpt=()=>[$('#xf').value,$('#xg').checked,$('#xw').checked,$('#xi').value,$('#xt').value,$('#xo').checked,$('#xj').value].join('|');
 const rhw=(t,td)=>td==null?null:es(td)/es(t)*100, rhi=(t,td)=>td==null?null:(t<0?es(td)/esi(t):es(td)/es(t))*100;
 function xsGeom(){
   const f=F[fi],ts=f.times,n=ts.length,cv=$('#xb0'),W=cv.clientWidth||1000;
@@ -589,7 +591,7 @@ function xsBase(){
   ctx.save();ctx.beginPath();ctx.rect(XM.l,XM.t,g.pw,g.ph);ctx.clip();
   // grids for contours / fill, rows every 5 mb
   const rows=[];for(let p=g.pT;p<=g.pB+.01;p+=5)rows.push(p);
-  const W2=[],T2=[],R2=[];
+  const W2=[],T2=[],R2=[],O2=[];
   g.ts.forEach((s,i)=>{const lv=s.lev,ps0=lv[0].p;
     const x0=g.X(i?(g.ts[i-1].d+s.d)/2:g.a),x1=g.X(i<g.n-1?(s.d+g.ts[i+1].d)/2:g.b),w=x1-x0+.8;
     for(let p=g.pT;p<g.pB;p+=step){
@@ -598,10 +600,12 @@ function xsBase(){
       const t=ip(lv,pm,'t'),td=ip(lv,pm,'td');if(t==null)continue;
       if(fill!=='none'){const r=fill==='rhi'?rhi(t,td):rhw(t,td);if(r!=null){ctx.fillStyle=rhCol(r);ctx.fillRect(x0,y0,w,hh)}}}
     W2.push(rows.map(p=>p>ps0?null:ip(lv,p,'spd')));
+    O2.push(rows.map(p=>{if(p>ps0)return null;const o=ip(lv,p,'om');return o==null?null:o*10}));   // Pa/s -> microbar/s (BUFKIT's units)
     T2.push(rows.map(p=>p>ps0?null:ip(lv,p,'t')));R2.push(rows.map((p,j)=>{const t=T2[T2.length-1][j];return t==null?null:rhi(t,ip(lv,p,'td'))}));
   });
   if(snow)xsDGZ(ctx,g,rows,T2,R2);
-  if(wnd)xsWind(ctx,g,rows,W2);
+  if($('#xo').checked)xsContour(ctx,g,rows,O2,+$('#xj').value,L=>L<0?'#ff2a2a':'#2a52ff',1);
+  if(wnd)xsContour(ctx,g,rows,W2,+$('#xi').value,wsCol);
   ctx.restore();
   // frame, pressure axis, time axis
   ctx.font='11px system-ui,sans-serif';ctx.textBaseline='middle';
@@ -620,13 +624,14 @@ function xsBase(){
   $('#xsn').textContent=`· ${g.f.stid||''} · ${g.f.name||''}`;
   xsLegend();
 }
-function xsWind(ctx,g,rows,W2){
-  const iv=+$('#xi').value,nx=g.n,ny=rows.length,xs=g.ts.map(s=>g.X(s.d)),ys=rows.map(p=>g.Yp(p));
+function xsContour(ctx,g,rows,W2,iv,wsCol,skip0){
+  const nx=g.n,ny=rows.length,xs=g.ts.map(s=>g.X(s.d)),ys=rows.map(p=>g.Yp(p));
   let lo=1e9,hi=-1e9;W2.forEach(c=>c.forEach(v=>{if(v!=null){lo=Math.min(lo,v);hi=Math.max(hi,v)}}));
   if(lo>hi)return;
   const labels=[];ctx.font='bold 10px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
   const near=(x,y,L)=>labels.some(q=>Math.abs(q[0]-x)<(q[2]==L?150:34)&&Math.abs(q[1]-y)<(q[2]==L?40:12));
   for(let L=Math.ceil(lo/iv)*iv;L<=hi;L+=iv){
+    if(skip0&&L===0)continue;
     ctx.strokeStyle=wsCol(L);ctx.lineWidth=L%10==0?1.4:1;ctx.beginPath();const segs=[];
     for(let i=0;i<nx-1;i++)for(let j=0;j<ny-1;j++){
       const a=W2[i][j],b=W2[i+1][j],c=W2[i+1][j+1],d=W2[i][j+1];if(a==null||b==null||c==null||d==null)continue;
@@ -659,6 +664,7 @@ function xsLegend(){
   if(fill!=='none')h+=`<b>${fill==='rhi'?'RH (ice)':'RH'}:</b> `+[['#000','<30'],['#3d3715','30–70'],['#067a06','70–80'],['#12c312','80–90'],['#33ff55','90–95'],['#6a2fd0','95–100'],['#d02020','>100']].map(a=>sw(...a.map((v,i)=>v))).join('');
   if($('#xg').checked)h+=` &nbsp; <b>Snow growth</b> (−12 to −18 °C, every 1 °C): ${sw('#ffe500','ice RH ≥ 90%')}${sw('#ff5ad8','drier')}`;
   if($('#xw').checked)h+=` &nbsp; <b>Wind (kt):</b> `+WSC.map((c,i)=>sw(c,i*10+(i==WSC.length-1?'+':'–'+(i*10+9)))).join('');
+  if($('#xo').checked)h+=` &nbsp; <b>Omega (µb/s):</b> ${sw('#ff2a2a','negative = lift')}${sw('#2a52ff','positive = sinking')}`;
   $('#xl').innerHTML=h;
 }
 function xsCursor(){
@@ -683,10 +689,10 @@ let xdrag=false;
 $('#xb1').addEventListener('mousedown',e=>{xdrag=true;xsPick(e,true)});
 window.addEventListener('mouseup',()=>xdrag=false);
 $('#xb1').addEventListener('mousemove',e=>{xdrag?xsPick(e,true):xsPick(e,false)});
-['xf','xg','xw','xi','xt'].forEach(i=>$('#'+i).onchange=()=>{xsCursor();try{localStorage.setItem('skewt-xs',xsOpt())}catch(e){}});
+['xf','xg','xw','xi','xt','xo','xj'].forEach(i=>$('#'+i).onchange=()=>{xsCursor();try{localStorage.setItem('skewt-xs',xsOpt())}catch(e){}});
 function xsShow(on){XS.on=on;$('#xs').hidden=!on;$('#xbn').classList.toggle('on',on);if(on){XS.key='';xsCursor();$('#xs').scrollIntoView({behavior:'smooth',block:'nearest'})}}
 $('#xbn').onclick=()=>F.length&&xsShow(!XS.on);$('#xx').onclick=()=>xsShow(false);
-try{const o=(localStorage.getItem('skewt-xs')||'').split('|');if(o.length==5){['xf','xg','xw','xi','xt'].forEach((id,i)=>{const e=$('#'+id);if(e.type=='checkbox')e.checked=o[i]=='true';else e.value=o[i]})}}catch(e){}
+try{const o=(localStorage.getItem('skewt-xs')||'').split('|');if(o.length==7){['xf','xg','xw','xi','xt','xo','xj'].forEach((id,i)=>{const e=$('#'+id);if(e.type=='checkbox')e.checked=o[i]=='true';else e.value=o[i]})}}catch(e){}
 new ResizeObserver(()=>{if(XS.on)xsCursor()}).observe($('#xw2'));
 initPicker();
 </script></body></html>
