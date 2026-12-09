@@ -342,6 +342,42 @@ def grib_cells(per_site):
     return out
 
 
+TREND_RUNS = 2        # earlier runs of each model drawn behind the charts
+TREND_SERIES = {      # chart series -> (cell function, value taken from a cell)
+    "ceil": (ceilings, lambda c: 250 if c[2] is None else c[2] / 100.0),          # hundreds of ft, 250 = no ceiling (as the page plots it)
+    "wspd": (sfc_winds, lambda c: c[2][1]),
+    "wdir": (sfc_winds, lambda c: c[2][0] if c[2][1] > 0 else None),
+    "shear": (shears, lambda c: c[2][0]),
+    "vis": (visibilities, lambda c: {"1/4": .25, "1/2": .5, "3/4": .75}.get(c[0]) or float(c[0])),
+}
+
+
+def build_trend(data, manifest, stn, site, rows_labels, gv):
+    """Values from earlier runs of each model, aligned to the table's time rows."""
+    cells = {}                                      # (model, k) -> {fn name: {label: cell}}
+    tr = {"labels": rows_labels, "inits": {}, "s": {k: {} for k in TREND_SERIES}}
+    for n in VMODELS:
+        runs = manifest.get("models", {}).get(n, {}).get("runs", [])
+        tr["inits"][n] = []
+        for j in range(1, TREND_RUNS + 1):
+            p = load(data, n, runs[j]["id"], stn) if n in MODELS and len(runs) > j else None
+            grib = gv.get(n, {}).get("prior", [])
+            g = grib[j - 1] if len(grib) >= j else None
+            init = (p["init"] if p else g["init"] if g else None)
+            tr["inits"][n].append(init.strftime("%m/%d/%y %HZ") if init else None)
+            for k, (fn, pick) in TREND_SERIES.items():
+                if k not in ("vis",) and n not in MODELS:
+                    continue                        # REFS has no BUFKIT file: visibility only
+                per = {}
+                if p:
+                    per = fn(p)
+                if k == "vis" and g and g["vis"].get(site):
+                    per = grib_cells(g["vis"][site])
+                vals = [(pick(per[lab]) if lab in per else None) for lab in rows_labels]
+                tr["s"][k].setdefault(n, []).append(vals if any(v is not None for v in vals) else None)
+    return tr
+
+
 def build_snapshot(data, manifest, now_hour, gv=None):
     gv = gv or {}
     runs = {}
@@ -398,6 +434,7 @@ def build_snapshot(data, manifest, now_hour, gv=None):
                 rows.append([lab] + cells + [avg])
             site_out[kind] = rows
         snap["sites"][site] = site_out
+        snap.setdefault("trend", {})[site] = build_trend(data, manifest, stn, site, rows_labels, gv)
     for n in VMODELS:
         if n in gv:
             snap["inits_vis"][n] = gv[n]["init"].strftime("%m/%d/%y %HZ")
@@ -453,6 +490,8 @@ def main():
         age = (dt.datetime.fromisoformat(snap["built"]) - newest).total_seconds() / 60
         # same inputs and built a few minutes ago (e.g. a push-triggered rebuild): replace instead of adding
         hist = prev[1:] if age < MIN_GAP_MIN else prev
+    for h in hist:
+        h.pop("trend", None)          # prior-run lines are only kept for the newest snapshot
     snaps = ([snap] + hist)[:KEEP_SNAPSHOTS]
     out.mkdir(parents=True, exist_ok=True)
     (out / "vis_cache.json").write_text(json.dumps(vcache, separators=(",", ":")))
@@ -462,4 +501,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
