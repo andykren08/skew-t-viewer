@@ -32,6 +32,7 @@ BOX = "toplat=40&leftlon=278&rightlon=285&bottomlat=30"     # lat 30-40N, lon 82
 M_TO_SM = 0.000621371
 UA = "NWS-RAH-aviation/1.0 (GitHub Actions)"
 THREADS = int(os.environ.get("GRIB_THREADS", "4"))
+KEEP_RUNS = 3                                                # runs kept in the cache (current + 2 earlier)
 BUDGET_S = int(os.environ.get("GRIB_BUDGET_S", "600"))       # stop downloading after this many seconds
 
 
@@ -143,11 +144,11 @@ def decode(data, points):
 def collect_model(name, now, sites, coords, cache, deadline, fetcher=fetch_grib, decoder=decode):
     spec = MODELS[name]
     pts = [coords[s] for s in sites]
-    old = cache.get(name) or {}
+    runs_state = _norm(cache.get(name))["runs"]
     chosen = None
     for run in spec["runs"](now):
         rid = run.strftime("%Y%m%d%H")
-        if old.get("run") == rid and old.get("hours"):
+        if runs_state.get(rid, {}).get("hours"):
             chosen = run
             break
         if fetcher(spec, run, min(spec["hours"](run))) is not None:   # is this run out yet?
@@ -155,9 +156,9 @@ def collect_model(name, now, sites, coords, cache, deadline, fetcher=fetch_grib,
             break
     if chosen is None:
         print(f"{name} visibility: no run available", file=sys.stderr)
-        return old if old else None
+        return {"runs": runs_state, "cur": max(runs_state)} if runs_state else None
     rid = chosen.strftime("%Y%m%d%H")
-    state = old if old.get("run") == rid else {"run": rid, "hours": {}}
+    state = runs_state.setdefault(rid, {"hours": {}})
     # an hour counts as done only if every site is stored (so adding a site re-reads the stored hours)
     todo = [h for h in spec["hours"](chosen)
             if not all(s in state["hours"].get(str(h), {}) for s in sites)]
@@ -177,11 +178,33 @@ def collect_model(name, now, sites, coords, cache, deadline, fetcher=fetch_grib,
                     got += 1
     print(f"{name} visibility: run {rid[-2:]}Z, {got} new hours, {len(state['hours'])} stored"
           + (f", {len(todo) - got} not available yet" if len(todo) > got else ""))
-    return state
+    for old_rid in sorted(runs_state, reverse=True)[KEEP_RUNS:]:   # keep the newest few runs for the trend lines
+        del runs_state[old_rid]
+    return {"runs": runs_state, "cur": rid}
+
+
+def _norm(c):
+    """Cache format: {'runs': {rid: {'hours': {...}}}}; the first version stored {'run','hours'}."""
+    c = c or {}
+    if "runs" in c:
+        return c
+    return {"runs": {c["run"]: {"hours": c.get("hours", {})}}} if c.get("run") else {"runs": {}}
+
+
+def _per(rid, state, sites):
+    init = dt.datetime.strptime(rid, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
+    per = {s: {} for s in sites}
+    for h, row in state["hours"].items():
+        lab = (init + dt.timedelta(hours=int(h))).strftime("%d/%H")
+        for s, v in row.items():
+            if v is not None and s in per:
+                per[s][lab] = v
+    return {"init": init, "vis": per}
 
 
 def collect(now, sites, coords, cache_in, skip=()):
-    """-> (data, cache_out); data[model] = {'init': datetime, 'vis': {site: {'DD/HH': sm}}}"""
+    """-> (data, cache_out)
+    data[model] = {'init': datetime, 'vis': {site: {'DD/HH': sm}}, 'prior': [same shape, older runs, newest first]}"""
     deadline = time.time() + BUDGET_S
     data, cache_out = {}, {}
     for name in MODELS:
@@ -191,18 +214,15 @@ def collect(now, sites, coords, cache_in, skip=()):
             st = collect_model(name, now, sites, coords, cache_in, deadline)
         except Exception as e:   # includes ImportError for pygrib
             print(f"{name} visibility skipped: {type(e).__name__}: {e}", file=sys.stderr)
-            st = cache_in.get(name)
-        if not st or not st.get("hours"):
+            c = _norm(cache_in.get(name))
+            st = {"runs": c["runs"], "cur": max(c["runs"])} if c["runs"] else None
+        if not st or not st["runs"] or not st["runs"].get(st["cur"], {}).get("hours"):
             continue
-        cache_out[name] = st
-        init = dt.datetime.strptime(st["run"], "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
-        per = {s: {} for s in sites}
-        for h, row in st["hours"].items():
-            lab = (init + dt.timedelta(hours=int(h))).strftime("%d/%H")
-            for s, v in row.items():
-                if v is not None and s in per:
-                    per[s][lab] = v
-        data[name] = {"init": init, "vis": per}
+        cache_out[name] = {"runs": st["runs"]}
+        cur = _per(st["cur"], st["runs"][st["cur"]], sites)
+        cur["prior"] = [_per(r, st["runs"][r], sites) for r in sorted(st["runs"], reverse=True)
+                        if r < st["cur"] and st["runs"][r].get("hours")][:KEEP_RUNS - 1]
+        data[name] = cur
     return data, cache_out
 
 
@@ -214,3 +234,4 @@ def load_cache(pages_url):
         return json.loads(b) if b else {}
     except Exception:
         return {}
+
