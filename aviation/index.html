@@ -22,9 +22,9 @@
   .panel label:hover{background:#e4f0f5;color:#000}
   .panel small{display:block;color:#777;font-size:11px}
   table.t{border-collapse:collapse;color:#000;background:#fff;font-size:13px;border:1px solid #888}
-  table.t th{background:#6495ed;font-weight:normal;padding:10px 6px;border:1px solid #888;font-size:12.5px;min-width:92px}
+  table.t th{background:#6495ed;font-weight:normal;padding:8px 4px;border:1px solid #888;font-size:12.5px;min-width:72px}
   table.t th:first-child{min-width:84px}
-  table.t td{border:1px solid #888;padding:2px 8px;text-align:center;height:16px;white-space:nowrap}
+  table.t td{border:1px solid #888;padding:2px 5px;text-align:center;height:16px;white-space:nowrap}
   table.t td:first-child{background:#bebebe}
   .w{background:#fff}.mvfr{background:#458b00}.ifr{background:#cd3333}.lifr{background:#ee82ee}
   .gld{background:#ffb90f}.red{background:#cd4f39}.pur{background:#7d26cd;color:#fff}
@@ -95,7 +95,7 @@
 <script>
 const SITES=['INT','GSO','RDU','FAY','RWI'];
 const KINDS=[['ceil','Ceilings','Ceiling'],['vis','Visibility','Visibility'],['wind','Sfc Wind','Sfc Wind'],['shear','Wind Shear','LLWS']];
-const MODELS=['GFS','HRRR','RRFS'];
+const MODELS=['GFS','RAP','HRRR','RRFS'];
 let D=null, site='INT', kind='ceil', run=0;
 const $=s=>document.querySelector(s);
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
@@ -131,7 +131,7 @@ function render(){
   document.querySelectorAll('input[name=run]').forEach(r=>r.checked=(+r.value===run));
   const sn=D.snapshots[run], rows=(sn.sites[site]||{})[kind]||[];
   const cols=(sn.cols&&sn.cols[kind])||MODELS, inits=(kind==='vis'&&sn.inits_vis&&Object.keys(sn.inits_vis).length)?sn.inits_vis:sn.inits;
-  let h=`<tr><th>${site} Time (UTC)</th>`+cols.map(m=>`<th>${m}${inits[m]?` [${inits[m]}]`:''}</th>`).join('')+'<th>Average</th></tr>';
+  let h=`<tr><th>${site} Time (UTC)</th>`+cols.map(m=>`<th>${m}${inits[m]?`<br><span style="font-size:11px">[${inits[m]}]</span>`:''}</th>`).join('')+'<th>Average</th></tr>';
   rows.forEach(r=>{h+='<tr><td>'+r[0]+'</td>'+r.slice(1).map(c=>`<td class="${c[1]}">${c[0]}</td>`).join('')+'</tr>'});
   if(!rows.length)h+=`<tr><td colspan="${cols.length+2}">No data for this site</td></tr>`;
   $('#tbl').innerHTML=h;
@@ -157,8 +157,8 @@ if(ls.get('avn-theme')==='dark')document.body.classList.add('dark-mode');
 const sel=(ls.get('avn-sel')||'').split('|'); if(KINDS.some(k=>k[0]===sel[0])&&SITES.includes(sel[1])){kind=sel[0];site=sel[1]}
 
 // ---------------------------------------------------------------- time-series charts
-const SERIES=[['GFS','#1f6bff'],['HRRR','#e0262b'],['REFS','#f08a00'],['RRFS','#16a34a'],['Avg','#111111']];
-let shown={GFS:1,HRRR:1,REFS:1,RRFS:1,Avg:1,prior:1}, hov=null, curSn=null;
+const SERIES=[['GFS','#1f6bff'],['RAP','#8e44ad'],['HRRR','#e0262b'],['REFS','#f08a00'],['RRFS','#16a34a'],['Avg','#111111']];
+let shown={GFS:1,RAP:1,HRRR:1,REFS:1,RRFS:1,Avg:1,prior:1}, hov=null, curSn=null;
 try{const s=JSON.parse(ls.get('avn-series')||'null'); if(s)shown=Object.assign(shown,s)}catch(e){}
 const CEIL_NODES=[[250,0],[100,.177],[30,.41],[20,.487],[10,.623],[5,.755],[1,1]];
 const VIS_NODES=[[10,0],[6,.117],[3,.26],[1,.5],[0.5,.65],[0.25,.8],[0.1,1]];
@@ -260,10 +260,10 @@ function drawCharts(sn){
   const MODE={ceil:[['ceil'],'Ceiling'],vis:[['vis'],'Visibility'],wind:[['wspd','wdir'],'Surface Wind Speed and Direction'],shear:[['shear'],'Low-Level Wind Shear']};
   const [ks,ttl]=MODE[kind]||MODE.ceil, two=ks.length>1;
   $('#ctitle').textContent=site+' '+ttl;
-  const rl=document.querySelector('#sers input[data-s=REFS]'); if(rl)rl.parentElement.style.display=kind==='vis'?'':'none';
+  const cl=(curSn.cols&&curSn.cols[kind])||MODELS; document.querySelectorAll('#sers input').forEach(i=>{const n=i.dataset.s; if(n!=='Avg'&&n!=='prior')i.parentElement.style.display=cl.includes(n)?'':'none'});
   $('#cv').style.display=two?'':'none';
   const tr=(curSn.trend||{})[site], ci=$('#cinfo');
-  if(ci)ci.textContent=tr&&shown.prior?'Charts show the newest run. Dashed lines = earlier runs: '+['GFS','HRRR','REFS','RRFS'].filter(m=>shown[m]&&tr.inits[m]&&tr.inits[m].some(x=>x)).map(m=>m+' '+tr.inits[m].filter(x=>x).map(x=>x.slice(0,5)+' '+x.slice(9)).join(', ')).join('; '):'Charts show the newest run.';
+  if(ci)ci.textContent=tr&&shown.prior?'Charts show the newest run. Dashed lines = earlier runs: '+['GFS','RAP','HRRR','REFS','RRFS'].filter(m=>shown[m]&&tr.inits[m]&&tr.inits[m].some(x=>x)).map(m=>m+' '+tr.inits[m].filter(x=>x).map(x=>x.slice(0,5)+' '+x.slice(9)).join(', ')).join('; '):'Charts show the newest run.';
   drawChart($('#cc'),curSn,ks[0],two?CH:Math.round(CH*1.6)); if(two)drawChart($('#cv'),curSn,ks[1],CH);
 }
 function buildSeries(){
