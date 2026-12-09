@@ -65,6 +65,7 @@
       <div class="sers" id="sers"></div>
       <svg id="cc" viewBox="0 0 640 230"></svg>
       <svg id="cv" viewBox="0 0 640 230"></svg>
+      <div id="cinfo" style="font-size:11px;color:#555;margin-top:4px"></div>
     </div>
     <div class="panel legend">
       <span style="text-align:center;font-size:20px">Legend</span>
@@ -134,7 +135,7 @@ function render(){
   rows.forEach(r=>{h+='<tr><td>'+r[0]+'</td>'+r.slice(1).map(c=>`<td class="${c[1]}">${c[0]}</td>`).join('')+'</tr>'});
   if(!rows.length)h+=`<tr><td colspan="${cols.length+2}">No data for this site</td></tr>`;
   $('#tbl').innerHTML=h;
-  drawCharts(sn);
+  drawCharts(D.snapshots[0]);   // charts stay on the newest run; the Run panel only changes the table
   $('#status').textContent='Built '+new Date(sn.built).toUTCString().replace('GMT','UTC')+'  ·  checks for new data every 5 min';
 }
 async function refresh(){
@@ -157,7 +158,7 @@ const sel=(ls.get('avn-sel')||'').split('|'); if(KINDS.some(k=>k[0]===sel[0])&&S
 
 // ---------------------------------------------------------------- time-series charts
 const SERIES=[['GFS','#1f6bff'],['HRRR','#e0262b'],['REFS','#f08a00'],['RRFS','#16a34a'],['Avg','#111111']];
-let shown={GFS:1,HRRR:1,REFS:1,RRFS:1,Avg:1}, hov=null, curSn=null;
+let shown={GFS:1,HRRR:1,REFS:1,RRFS:1,Avg:1,prior:1}, hov=null, curSn=null;
 try{const s=JSON.parse(ls.get('avn-series')||'null'); if(s)shown=Object.assign(shown,s)}catch(e){}
 const CEIL_NODES=[[250,0],[100,.177],[30,.41],[20,.487],[10,.623],[5,.755],[1,1]];
 const VIS_NODES=[[10,0],[6,.117],[3,.26],[1,.5],[0.5,.65],[0.25,.8],[0.1,1]];
@@ -188,11 +189,14 @@ function seriesFor(sn,k){
       return {v:m,t:m==null?'NA':Math.round(m)+' kt'+(c[0]!=='--'?'  '+c[0]:'')}})});
     else out.push({name,color,pts:rows.map(r=>({v:r[ix]?f(r[ix][0]):null,t:r[ix]?r[ix][0]:'NA'}))});
   });
-  return {rows,out};
+  const tr=(sn.trend||{})[site], prior=[];
+  if(tr&&tr.s&&tr.s[k]&&tr.labels&&tr.labels.length===rows.length)
+    SERIES.forEach(([name,color])=>{const a=tr.s[k][name]; if(a)a.forEach((v,j)=>{if(v)prior.push({name,color,j,v})})});
+  return {rows,out,prior};
 }
 function drawChart(el,sn,k,H){
   H=H||CH; el.setAttribute('viewBox',`0 0 ${CW} ${H}`);
-  const {rows,out}=seriesFor(sn,k), n=rows.length, pw=CW-ML-MR, ph=H-MT-MB;
+  const {rows,out,prior}=seriesFor(sn,k), n=rows.length, pw=CW-ML-MR, ph=H-MT-MB;
   if(!n){el.innerHTML='<text x="20" y="40" font-size="13">No data for this site</text>';return}
   let nodes,bands,ticks,title,lin=null;
   if(k==='ceil'){nodes=CEIL_NODES;bands=CEIL_BANDS;ticks=CEIL_TICKS;title='Ceiling (hundreds of ft AGL)'}
@@ -224,6 +228,12 @@ function drawChart(el,sn,k,H){
       `<text x="${X(i)}" y="${H-12}" font-size="11" text-anchor="middle" fill="#000">${String(hh).padStart(2,'0')}</text>`+
       (hh===0?`<text x="${X(i)}" y="${H-1}" font-size="9" text-anchor="middle" fill="#555">${r[0]}</text>`:'')}});
   h+=`<rect x="${ML}" y="${MT}" width="${pw}" height="${ph}" fill="none" stroke="#666"/>`;
+  if(shown.prior)prior.filter(s=>shown[s.name]).forEach(s=>{   // earlier model runs: faded, dashed, behind the current lines
+    let d='',pen=false,pv0=null;
+    s.v.forEach((v,i)=>{if(v==null){pen=false;return}
+      if(k==='wdir'&&pen&&Math.abs(v-pv0)>180)pen=false;
+      pv0=v; d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)+' ';pen=true});
+    h+=`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.2" stroke-dasharray="${s.j===1?'5 3':'2 3'}" opacity="${s.j===1?.5:.32}" stroke-linejoin="round"/>`});
   out.filter(s=>shown[s.name]).forEach(s=>{
     const w=s.name==='Avg'?3:1.6; let d='',pen=false,pv0=null;
     s.pts.forEach((p,i)=>{if(p.v==null||(k==='ceil'&&p.t==='--')){pen=false;return}
@@ -252,10 +262,12 @@ function drawCharts(sn){
   $('#ctitle').textContent=site+' '+ttl;
   const rl=document.querySelector('#sers input[data-s=REFS]'); if(rl)rl.parentElement.style.display=kind==='vis'?'':'none';
   $('#cv').style.display=two?'':'none';
+  const tr=(curSn.trend||{})[site], ci=$('#cinfo');
+  if(ci)ci.textContent=tr&&shown.prior?'Charts show the newest run. Dashed lines = earlier runs: '+['GFS','HRRR','REFS','RRFS'].filter(m=>shown[m]&&tr.inits[m]&&tr.inits[m].some(x=>x)).map(m=>m+' '+tr.inits[m].filter(x=>x).map(x=>x.slice(0,5)+' '+x.slice(9)).join(', ')).join('; '):'Charts show the newest run.';
   drawChart($('#cc'),curSn,ks[0],two?CH:Math.round(CH*1.6)); if(two)drawChart($('#cv'),curSn,ks[1],CH);
 }
 function buildSeries(){
-  $('#sers').innerHTML=SERIES.map(([n,c])=>`<label><input type="checkbox" data-s="${n}" ${shown[n]?'checked':''}><i style="border-color:${c}"></i>${n==='Avg'?'Average':n}</label>`).join('');
+  $('#sers').innerHTML=SERIES.map(([n,c])=>`<label><input type="checkbox" data-s="${n}" ${shown[n]?'checked':''}><i style="border-color:${c}"></i>${n==='Avg'?'Average':n}</label>`).join('')+`<label title="Dashed lines: the two previous runs of each model"><input type="checkbox" data-s="prior" ${shown.prior?'checked':''}><i style="border-top-style:dashed;border-color:#888"></i>Earlier runs</label>`;
   document.querySelectorAll('#sers input').forEach(i=>i.addEventListener('change',()=>{shown[i.dataset.s]=i.checked?1:0;ls.set('avn-series',JSON.stringify(shown));drawCharts()}));
 }
 ['#cc','#cv'].forEach(id=>{
