@@ -6,6 +6,7 @@ Same sources as the office script:
   GFS   filter_gfs_0p25_1hr.pl   (VIS surface, small box)      f001-f051
   RRFS  rrfs.tHHz.2dfld.3km.fFFF.conus.grib2   (whole file)    f001-f036
   REFS  refs.tHHz.mean.fFF.conus.grib2         (whole file)    f01-f36
+  RAP   rap.tHHz.awp130bgrbfFF.grib2           (whole file)    f01-f21 (f01-f51 for 03/09/15/21Z runs)
 HRRR and GFS come as small subsets.  RRFS and REFS are whole files, so only the VIS
 message is fetched, using the .idx file next to each one (HTTP byte range).
 
@@ -61,6 +62,12 @@ MODELS = {
         url=lambda r, h: (f"{NOMADS}/pub/data/nccf/com/rrfs/prod/rrfs.{r:%Y%m%d}/{r:%H}/"
                           f"rrfs.t{r:%H}z.2dfld.3km.f{h:03d}.conus.grib2"),
         runs=lambda now: _six_hourly(now)),
+    "RAP": dict(
+        mode="idx", hours=lambda r: range(1, 52) if r.hour % 6 == 3 else range(1, 22),   # 03/09/15/21Z runs go to f51
+        # 13 km file first; if its .idx has no surface VIS message, the 32 km awip32 file (idx lists visibility)
+        url=lambda r, h: [f"{NOMADS}/pub/data/nccf/com/rap/prod/rap.{r:%Y%m%d}/rap.t{r:%H}z.{f}f{h:02d}.grib2"
+                          for f in ("awp130bgrb", "awip32")],
+        runs=lambda now: [(now - dt.timedelta(hours=k)).replace(minute=0, second=0, microsecond=0) for k in (2, 3, 4)]),
 }
 
 
@@ -94,7 +101,15 @@ def http(url, rng=None, tries=3):
 
 def fetch_grib(spec, run, h):
     """Bytes of one GRIB2 message holding VIS, or None."""
-    url = spec["url"](run, h)
+    urls = spec["url"](run, h)
+    for url in (urls if isinstance(urls, list) else [urls]):
+        b = _fetch_one(spec, url)
+        if b:
+            return b
+    return None
+
+
+def _fetch_one(spec, url):
     if spec["mode"] == "filter":
         b = http(url)
     else:
